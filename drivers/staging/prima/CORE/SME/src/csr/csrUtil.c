@@ -4035,14 +4035,20 @@ csrIsPMFCapabilitiesInRSNMatch( tHalHandle hHal,
                 !(*pFilterMFPRequired) && (apProfileMFPCapable == 0))
        {
            /*
-            * This is tricky, because supplicant asked us to make mandatory
-            * PMF connection eventhough PMF connection is optional here.
-            * so if AP is not capable of PMF then drop it. Don't try to
-            * connect with it.
+            * We are PMF-capable but PMF is NOT required (MFPRequired == 0),
+            * and the AP is not PMF-capable. 802.11-2016 12.6.3 only forbids
+            * the association when the STA sets MFPR, so this connection is
+            * legitimate and must be allowed to proceed without PMF.
+            *
+            * The original code returned VOS_FALSE here, with a comment
+            * claiming the supplicant "asked us to make mandatory PMF
+            * connection" -- which contradicts the !MFPRequired in its own
+            * condition. It was unreachable while MFPEnabled was effectively
+            * never set; now that hdd_SetGENIEToCsr() derives MFPEnabled from
+            * the RSN IE, it would drop every legacy WPA2 AP instead.
             */
            VOS_TRACE(VOS_MODULE_ID_SME, VOS_TRACE_LEVEL_INFO,
-           "we need PMF connection & AP isn't capable to make PMF connection");
-           return VOS_FALSE;
+           "PMF optional and AP is not PMF capable, connecting without PMF");
        }
        else if (!(*pFilterMFPCapable) &&
                 apProfileMFPCapable && apProfileMFPRequired)
