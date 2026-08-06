@@ -4035,21 +4035,14 @@ csrIsPMFCapabilitiesInRSNMatch( tHalHandle hHal,
                 !(*pFilterMFPRequired) && (apProfileMFPCapable == 0))
        {
            /*
-            * We are PMF-capable but PMF is NOT required (MFPRequired == 0),
-            * and the AP is not PMF-capable. That is the textbook definition of
-            * an optional-PMF connection succeeding without PMF -- 802.11-2016
-            * 12.6.3 only forbids the association when the STA sets MFPR.
-            *
-            * The original code returned VOS_FALSE here, with a comment
-            * claiming the supplicant "asked us to make mandatory PMF
-            * connection" -- which contradicts the !MFPRequired in its own
-            * condition. Harmless while MFPEnabled was effectively never set
-            * (see the MFPEnabled assignment in wlan_hdd_cfg80211.c), but once
-            * NL80211_MFP_OPTIONAL correctly sets MFPEnabled it would drop
-            * every legacy WPA2 AP instead.
+            * This is tricky, because supplicant asked us to make mandatory
+            * PMF connection eventhough PMF connection is optional here.
+            * so if AP is not capable of PMF then drop it. Don't try to
+            * connect with it.
             */
            VOS_TRACE(VOS_MODULE_ID_SME, VOS_TRACE_LEVEL_INFO,
-           "PMF optional and AP is not PMF capable, connecting without PMF");
+           "we need PMF connection & AP isn't capable to make PMF connection");
+           return VOS_FALSE;
        }
        else if (!(*pFilterMFPCapable) &&
                 apProfileMFPCapable && apProfileMFPRequired)
