@@ -16984,7 +16984,25 @@ int wlan_hdd_cfg80211_set_privacy(hdd_adapter_t *pAdapter,
     }
 
 #ifdef WLAN_FEATURE_11W
-    pWextState->roamProfile.MFPEnabled = (req->mfp == NL80211_MFP_REQUIRED);
+    /*
+     * MFPEnabled means "the supplicant wants PMF on this connection at all",
+     * not "PMF is mandatory" -- MFPRequired is the field that carries the
+     * latter, and it is filled in separately from the supplicant's RSN IE in
+     * hdd_SetGENIEToCsr().
+     *
+     * Treating only NL80211_MFP_REQUIRED as enabled leaves MFPEnabled=0 while
+     * hdd_SetGENIEToCsr() independently sets MFPCapable=1 from the RSN
+     * capability bits. That "capable but not enabled" combination is rejected
+     * outright by csrIsPmfConnectionAllowed() (CORE/SME/src/csr/csrUtil.c)
+     * whenever the AP is also PMF-capable, so every WPA3-transition AP is
+     * dropped as a connection candidate before an association is attempted.
+     *
+     * connman asks for ieee80211w=1, which nl80211 carries as
+     * NL80211_MFP_OPTIONAL, so this is the ordinary path for any modern AP.
+     */
+    pWextState->roamProfile.MFPEnabled =
+                                 ((req->mfp == NL80211_MFP_REQUIRED) ||
+                                  (req->mfp == NL80211_MFP_OPTIONAL));
 #endif
 
     /*parse WPA/RSN IE, and set the correspoing fileds in Roam profile*/
