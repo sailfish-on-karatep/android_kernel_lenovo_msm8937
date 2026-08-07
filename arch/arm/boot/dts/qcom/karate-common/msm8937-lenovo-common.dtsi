@@ -207,8 +207,35 @@
 				linux,name = "green";
 				linux,default-trigger = "none";
 				qcom,default-state = "off";
-				qcom,max-current = <0x5>;
-				qcom,current-setting = <0x5>;
+				/*
+				 * The white notification LED is an MPP current
+				 * sink. Lenovo shipped it at 5 mA, which is the
+				 * lowest of the eight levels the hardware has,
+				 * and it is barely visible indoors.
+				 *
+				 * The sink field (LED_MPP_SINK_CTRL, 0xa14c) is
+				 * three bits: 5 mA to 40 mA in 5 mA steps, with
+				 * register value (mA / 5) - 1. See
+				 * QPNP_PIN_CS_OUT_5MA..40MA in
+				 * include/linux/qpnp/pin.h and Qualcomm's PMIC
+				 * GPIO and MPP Software User Guide 80-NV610-48,
+				 * which documents this exact peripheral:
+				 *   pm8x41_reg_write(0xA14C, 0x0); // 5mA
+				 *
+				 * 30 mA (register value 5) is a 6x increase.
+				 * Note this is a continuous current, not a peak:
+				 * mce holds PatternDeviceOn at full duty for as
+				 * long as the display is off.
+				 *
+				 * max-current is only range-checked for MPP LEDs
+				 * (qpnp_mpp_init), and in PWM mode it does not
+				 * feed cdev.max_brightness -- that comes from
+				 * MPP_MAX_LEVEL. Set it to the true hardware
+				 * ceiling of 40, as the binding's own example
+				 * does, rather than pinning it to the default.
+				 */
+				qcom,max-current = <40>;
+				qcom,current-setting = <30>;
 				qcom,id = <0x6>;
 				qcom,mode = "pwm";
 				qcom,pwm-channel = <0x0>;
