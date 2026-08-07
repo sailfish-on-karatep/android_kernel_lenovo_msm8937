@@ -709,8 +709,6 @@ CONFIG_SYSFS=y
 CONFIG_NLS_UTF8=y
 CONFIG_NETFILTER_XT_MATCH_QTAGUID=y
 
-# hybris-boot check_kernel_config lists CONFIG_AUTOFS4_FS in its "Must be =y"
-# set; without it init writes /diagnosis.log ("Refusing to boot") and, now that
-# the pre-switch_root debug session actually halts, the device stops there every
-# boot. systemd wants it too (mer_verify_kernel_config flags it as well).
+# Required =y by hybris-boot's check_kernel_config (init refuses to boot
+# without it) and by systemd.
 CONFIG_AUTOFS4_FS=y

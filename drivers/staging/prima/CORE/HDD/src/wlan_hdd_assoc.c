@@ -4891,28 +4891,11 @@ int hdd_SetGENIEToCsr( hdd_adapter_t *pAdapter, eCsrAuthType *RSNAuthType)
         pWextState->roamProfile.MFPCapable = RSNMfpCapable;
 
         /*
-         * Derive MFPEnabled from the supplicant's RSN IE as well.
-         *
-         * wlan_hdd_cfg80211_set_privacy() sets MFPEnabled from req->mfp, but
-         * on this kernel req->mfp can only ever be NL80211_MFP_NO or
-         * NL80211_MFP_REQUIRED -- enum nl80211_mfp has no OPTIONAL value here
-         * (added upstream in 4.9) and net/wireless/nl80211.c rejects anything
-         * else with -EINVAL. wpa_supplicant asks for optional PMF, so it sends
-         * no NL80211_ATTR_USE_MFP at all and req->mfp defaults to
-         * NL80211_MFP_NO, leaving MFPEnabled=0 while MFPCapable=1 above.
-         *
-         * csrIsPmfConnectionAllowed() (CORE/SME/src/csr/csrUtil.c) rejects
-         * exactly that "capable but not enabled" combination against a
-         * PMF-capable AP, so every WPA3-transition AP is dropped as a
-         * connection candidate and the connect fails with status_code=1
-         * before anything goes out over the air.
-         *
-         * The RSN capability bits the supplicant actually sent are the honest
-         * statement of intent, and they are available here, so use them.
-         *
-         * set_privacy() runs before this (wlan_hdd_cfg80211_connect ->
-         * set_privacy -> connect_start -> hdd_SetGENIEToCsr), so this
-         * assignment wins.
+         * This kernel's nl80211 has no MFP_OPTIONAL, so a supplicant asking
+         * for optional PMF leaves MFPEnabled=0 with MFPCapable=1, which
+         * csrIsPmfConnectionAllowed() rejects against every PMF-capable AP.
+         * Take the intent from the RSN IE the supplicant actually sent;
+         * set_privacy() runs before this, so this assignment wins.
          */
         if (RSNMfpCapable || RSNMfpRequired)
             pWextState->roamProfile.MFPEnabled = 1;
