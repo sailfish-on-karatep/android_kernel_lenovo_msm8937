@@ -46,6 +46,10 @@
 			system {
 				compatible = "android,system";
 				dev = "/dev/block/platform/soc/7824900.sdhci/by-name/system";
+				/* This partition is the Android root; the system tree is at
+				 * /system/system. Without mnt_point fs_mgr derives /system
+				 * from the node name. */
+				mnt_point = "/";
 				type = "ext4";
 				mnt_flags = "ro,barrier=1,discard";
 				fsmgr_flags = "wait";
