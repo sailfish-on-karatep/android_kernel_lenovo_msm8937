@@ -214,12 +214,19 @@
 				/*
 				 * White notification LED (MPP current sink,
 				 * 5 mA steps). Lenovo's 5 mA is barely visible
-				 * indoors; 30 mA is a continuous sink, and
-				 * max-current is the hardware ceiling rather
-				 * than the level driven.
+				 * indoors, and 30 mA still read dim with the
+				 * pattern held steady at full PWM duty, so
+				 * this now asks for 40 mA -- the top of the
+				 * three-bit sink field (LED_MPP_CURRENT_MAX,
+				 * drivers/leds/leds-qpnp.c) and the most the
+				 * hardware can do. qcom,max-current is only
+				 * range-checked in qpnp_mpp_init(); the level
+				 * actually driven is current-setting, written
+				 * once to LED_MPP_SINK_CTRL at probe and left
+				 * alone by qpnp_mpp_set() in PWM mode.
 				 */
 				qcom,max-current = <40>;
-				qcom,current-setting = <30>;
+				qcom,current-setting = <40>;
 				qcom,id = <0x6>;
 				qcom,mode = "pwm";
 				qcom,pwm-channel = <0x0>;
