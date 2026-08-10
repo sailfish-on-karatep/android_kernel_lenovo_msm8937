@@ -6467,8 +6467,14 @@ static int fetch_cpu_mitigaiton_info(struct msm_thermal_data *data,
 			err = -ENOMEM;
 			goto fetch_mitig_exit;
 		}
+		/*
+		 * sensor_type is a const char *, so sizeof() on it is the size
+		 * of the pointer -- 8 on arm64 -- not the size of the buffer
+		 * just allocated above. Bound the copy by the allocation, which
+		 * is what the strlcpy() this replaced already did correctly.
+		 */
 		strscpy((char *)cpus[_cpu].sensor_type, sensor_name,
-			sizeof(cpus[_cpu].sensor_type));
+			strlen(sensor_name) + 1);
 		create_alias_name(_cpu, limits, pdev);
 	}
 
