@@ -513,8 +513,29 @@ static void iris_q_event(struct iris_device *radio,
 	}
 
 	data_b = &radio->data_buf[IRIS_BUF_EVENTS];
-	if (kfifo_in_locked(data_b, &evt, 1, &radio->buf_lock[IRIS_BUF_EVENTS]))
-		wake_up_interruptible(&radio->event_queue);
+
+	/*
+	 * kfifo_in_locked() discards the new event once the queue is full,
+	 * and the queue is only ever drained by a client sitting in
+	 * VIDIOC_DQBUF. Anything queued while nobody is reading -- events
+	 * from an aborted session, or an RDS burst that outruns the reader
+	 * -- therefore stays there and eventually wedges the queue for good.
+	 * The events that matter most are the newest ones (IRIS_EVT_RADIO_
+	 * READY gates the client's UI, IRIS_EVT_RADIO_DISABLED is what wakes
+	 * it out of DQBUF at teardown), so make room by dropping the oldest
+	 * event rather than losing the one just generated.
+	 */
+	while (!kfifo_in_locked(data_b, &evt, 1,
+				&radio->buf_lock[IRIS_BUF_EVENTS])) {
+		unsigned char stale;
+
+		if (!kfifo_out_locked(data_b, &stale, 1,
+					&radio->buf_lock[IRIS_BUF_EVENTS]))
+			return;
+		FMDERR("event queue full, dropped stale event %d\n", stale);
+	}
+
+	wake_up_interruptible(&radio->event_queue);
 }
 
 static int hci_send_frame(struct sk_buff *skb)
@@ -5476,12 +5497,37 @@ static const struct v4l2_ioctl_ops iris_ioctl_ops = {
 	.vidioc_g_ext_ctrls           = iris_vidioc_g_ext_ctrls,
 };
 
+static int iris_fops_open(struct file *file)
+{
+	struct iris_device *radio = video_get_drvdata(video_devdata(file));
+	unsigned long flags;
+
+	FMDBG("radio %pK", radio);
+
+	if (radio == NULL)
+		return -EINVAL;
+
+	/*
+	 * Events left over from a previous session mean nothing to this one:
+	 * replaying them makes the client act on stale state, and the event
+	 * queue holds only STD_BUF_SIZE of them before it starts dropping.
+	 * Nothing else ever flushes it -- hci_ev_tune_status() resets the RDS
+	 * buffers only -- so do it here and give every session an empty queue.
+	 */
+	spin_lock_irqsave(&radio->buf_lock[IRIS_BUF_EVENTS], flags);
+	kfifo_reset(&radio->data_buf[IRIS_BUF_EVENTS]);
+	spin_unlock_irqrestore(&radio->buf_lock[IRIS_BUF_EVENTS], flags);
+
+	return 0;
+}
+
 static const struct v4l2_file_operations iris_fops = {
 	.owner = THIS_MODULE,
 	.unlocked_ioctl = video_ioctl2,
 #ifdef CONFIG_COMPAT
 	.compat_ioctl32 = v4l2_compat_ioctl32,
 #endif
+	.open           = iris_fops_open,
 	.release        = iris_fops_release,
 };
 
