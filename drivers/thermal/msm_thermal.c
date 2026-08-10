@@ -144,6 +144,12 @@ static DEFINE_MUTEX(core_control_mutex);
 static struct kobject *cc_kobj;
 static struct kobject *mx_kobj;
 static struct task_struct *hotplug_task;
+/*
+ * Set before completing hotplug_notify_complete to ask do_hotplug() to return,
+ * because kthread_stop() alone cannot get it out of the completion wait. See
+ * hotplug_init().
+ */
+static bool hotplug_task_stop;
 static struct task_struct *freq_mitigation_task;
 static struct task_struct *thermal_monitor_task;
 static struct completion hotplug_notify_complete;
@@ -3253,6 +3259,16 @@ static __ref int do_hotplug(void *data)
 		reinit_completion(&hotplug_notify_complete);
 
 		/*
+		 * kthread_should_stop() above is only reachable once we are
+		 * out of the completion wait, and kthread_stop() cannot get us
+		 * out of it -- its wake_up_process() does not make
+		 * wait_for_completion_interruptible() return. hotplug_init()
+		 * therefore sets this and then completes, so check it here.
+		 */
+		if (hotplug_task_stop)
+			break;
+
+		/*
 		 * Suspend framework will have disabled the
 		 * hotplug functionality. So wait till the suspend exits
 		 * and then re-evaluate.
@@ -3875,6 +3891,7 @@ static void hotplug_init(void)
 	}
 init_kthread:
 	init_completion(&hotplug_notify_complete);
+	hotplug_task_stop = false;
 	hotplug_task = kthread_run(do_hotplug, NULL, "msm_thermal:hotplug");
 	if (IS_ERR(hotplug_task)) {
 		pr_err("Failed to create do_hotplug thread. err:%ld\n",
@@ -3885,8 +3902,32 @@ init_kthread:
 	 * Adjust cpus offlined bit when hotplug intitializes so that the new
 	 * cpus offlined state is based on hotplug threshold range
 	 */
-	if (hotplug_init_cpu_offlined())
+	if (hotplug_init_cpu_offlined()) {
+		/*
+		 * do_hotplug() is parked in wait_for_completion_interruptible(),
+		 * and kthread_stop()'s wake_up_process() does not satisfy a
+		 * completion -- the wait re-checks done (still 0) and goes back
+		 * to sleep without ever re-testing kthread_should_stop(). So
+		 * kthread_stop() here would never return, and because
+		 * param_attr_store() holds the kernel-wide param_lock across
+		 * this whole call chain, that wedges *every* module parameter
+		 * on the system, not just this driver's.
+		 *
+		 * Ask the thread to leave the loop and wake it properly. The
+		 * flag is set before complete() so the thread cannot miss it,
+		 * whether it is still waiting, already running the body, or
+		 * has exited early on !core_control_enabled.
+		 *
+		 * The path that gets us here is hotplug_init_cpu_offlined()
+		 * failing therm_get_temp(), which returns without the
+		 * complete() its success path does -- so the wake has to come
+		 * from here.
+		 */
+		hotplug_task_stop = true;
+		complete(&hotplug_notify_complete);
 		kthread_stop(hotplug_task);
+		hotplug_task = NULL;
+	}
 }
 
 static __ref int do_freq_mitigation(void *data)
