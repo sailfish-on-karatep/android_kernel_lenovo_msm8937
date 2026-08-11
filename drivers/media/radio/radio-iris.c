@@ -5501,6 +5501,7 @@ static int iris_fops_open(struct file *file)
 {
 	struct iris_device *radio = video_get_drvdata(video_devdata(file));
 	unsigned long flags;
+	int retval;
 
 	FMDBG("radio %pK", radio);
 
@@ -5518,7 +5519,24 @@ static int iris_fops_open(struct file *file)
 	kfifo_reset(&radio->data_buf[IRIS_BUF_EVENTS]);
 	spin_unlock_irqrestore(&radio->buf_lock[IRIS_BUF_EVENTS], flags);
 
-	return 0;
+	/*
+	 * Open the SMD transport here rather than waiting for someone to write
+	 * the fmsmd_set module parameter. Sailfish runs the Media app under
+	 * sailjail, where /sys is read-only and /sys/module is not present at
+	 * all, so the irisradio plugin's write silently does nothing -- it is
+	 * guarded by QFile::exists(). The channel then stays closed, every
+	 * ioctl fails with ENODEV, and the plugin's worker blocks forever in
+	 * VIDIOC_DQBUF waiting for an event that cannot come. Opening the
+	 * device is a permission the app does have, so tie the channel to that
+	 * instead; iris_fops_release() already closes it symmetrically.
+	 */
+	mutex_lock(&fm_smd_enable);
+	retval = radio_hci_smd_init();
+	mutex_unlock(&fm_smd_enable);
+	if (retval < 0)
+		FMDERR("Failed to open the FM SMD transport %d\n", retval);
+
+	return retval;
 }
 
 static const struct v4l2_file_operations iris_fops = {

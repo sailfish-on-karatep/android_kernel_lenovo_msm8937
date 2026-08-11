@@ -27,6 +27,7 @@
 #include <linux/string.h>
 #include <linux/skbuff.h>
 #include <linux/workqueue.h>
+#include <linux/completion.h>
 #include <soc/qcom/smd.h>
 #include <media/radio-iris.h>
 #include <linux/wakelock.h>
@@ -46,6 +47,15 @@ module_param_call(fmsmd_set, hcismd_fm_set_enable, NULL, &fmsmd_set, 0644);
 static struct work_struct *reset_worker;
 static void radio_hci_smd_deregister(void);
 static void radio_hci_smd_exit(void);
+
+/*
+ * smd_named_open_on_edge() returns as soon as the local end is set up; the
+ * remote end of APPS_FM signals readiness later with SMD_EVENT_OPEN. Commands
+ * sent in between are lost, which is why every caller used to need a sleep of
+ * its own after flipping fmsmd_set. Wait for the event instead.
+ */
+#define FM_SMD_OPEN_TIMEOUT_MS 1000
+static DECLARE_COMPLETION(fm_chan_open);
 
 static void radio_hci_smd_destruct(struct radio_hci_dev *hdev)
 {
@@ -147,6 +157,7 @@ static void radio_hci_smd_notify_cmd(void *data, unsigned int event)
 		tasklet_schedule(&hs.rx_task);
 		break;
 	case SMD_EVENT_OPEN:
+		complete(&fm_chan_open);
 		break;
 	case SMD_EVENT_CLOSE:
 		reset_worker = kzalloc(sizeof(*reset_worker), GFP_ATOMIC);
@@ -182,11 +193,22 @@ static int radio_hci_smd_register_dev(struct radio_data *hsmd)
 	hdev->close_smd = radio_hci_smd_exit;
 
 	/* Open the SMD Channel and device and register the callback function */
+	reinit_completion(&fm_chan_open);
 	rc = smd_named_open_on_edge("APPS_FM", SMD_APPS_WCNSS,
 		&hsmd->fm_channel, hdev, radio_hci_smd_notify_cmd);
 
 	if (rc < 0) {
 		FMDERR("Cannot open the command channel");
+		hsmd->hdev = NULL;
+		kfree(hdev);
+		return -ENODEV;
+	}
+
+	if (!wait_for_completion_timeout(&fm_chan_open,
+			msecs_to_jiffies(FM_SMD_OPEN_TIMEOUT_MS))) {
+		FMDERR("Timed out waiting for APPS_FM to open");
+		smd_close(hsmd->fm_channel);
+		hsmd->fm_channel = NULL;
 		hsmd->hdev = NULL;
 		kfree(hdev);
 		return -ENODEV;
@@ -219,7 +241,7 @@ static void radio_hci_smd_deregister(void)
 	fmsmd_set = 0;
 }
 
-static int radio_hci_smd_init(void)
+int radio_hci_smd_init(void)
 {
 	int ret;
 
@@ -236,6 +258,7 @@ static int radio_hci_smd_init(void)
 		return ret;
 	}
 	chan_opened = true;
+	fmsmd_set = 1;
 	return ret;
 }
 
