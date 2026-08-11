@@ -524,17 +524,29 @@ static void iris_q_event(struct iris_device *radio,
 	 * READY gates the client's UI, IRIS_EVT_RADIO_DISABLED is what wakes
 	 * it out of DQBUF at teardown), so make room by dropping the oldest
 	 * event rather than losing the one just generated.
+	 *
+	 * Make room once and retry once, rather than looping until the insert
+	 * succeeds: this runs in softirq context off the rx tasklet, so it must
+	 * not spin against a concurrent producer. Losing the race just costs
+	 * this one event, which is what the unpatched driver did every time.
 	 */
-	while (!kfifo_in_locked(data_b, &evt, 1,
+	if (!kfifo_in_locked(data_b, &evt, 1,
 				&radio->buf_lock[IRIS_BUF_EVENTS])) {
 		unsigned char stale;
 
-		if (!kfifo_out_locked(data_b, &stale, 1,
-					&radio->buf_lock[IRIS_BUF_EVENTS]))
-			return;
-		FMDERR("event queue full, dropped stale event %d\n", stale);
+		if (kfifo_out_locked(data_b, &stale, 1,
+					&radio->buf_lock[IRIS_BUF_EVENTS])) {
+			FMDERR("event queue full, dropped stale event %d\n",
+				stale);
+			kfifo_in_locked(data_b, &evt, 1,
+					&radio->buf_lock[IRIS_BUF_EVENTS]);
+		}
 	}
 
+	/*
+	 * Wake regardless: on every path above the queue is non-empty, either
+	 * because the new event went in or because it was already full.
+	 */
 	wake_up_interruptible(&radio->event_queue);
 }
 
