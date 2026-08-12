@@ -625,7 +625,9 @@ CONFIG_FUSE_FS=y
 CONFIG_OVERLAY_FS=y #waydroid
 CONFIG_MSDOS_FS=y
 # CONFIG_NFSD is not set
-# CONFIG_NFS_FS is not set
+CONFIG_NFS_FS=y
+CONFIG_NFS_V3_ACL=y
+CONFIG_NFS_V4=y
 CONFIG_SDCARD_FS=y
 CONFIG_F2FS_FS=y
 CONFIG_F2FS_FS_SECURITY=y
@@ -635,6 +637,27 @@ CONFIG_FAT_DEFAULT_IOCHARSET="utf8"
 CONFIG_SDFAT_SUPPORT_DIR_SYNC=y
 CONFIG_SDFAT_CHECK_RO_ATTR=y
 # CONFIG_SDFAT_DEBUG is not set
+# removable media and network shares -- HADK hardware adaptation checklist item 25.
+# exFAT is already covered above by sdfat (CONFIG_SDFAT_USE_FOR_EXFAT defaults to y);
+# CONFIG_SDFAT_USE_FOR_VFAT must stay unset or sdfat's vfat registration collides with
+# the in-tree CONFIG_VFAT_FS=y, and its error path tears down exfat along with it.
+CONFIG_BTRFS_FS=y
+CONFIG_BTRFS_FS_POSIX_ACL=y
+CONFIG_UDF_FS=y
+CONFIG_ISO9660_FS=y
+CONFIG_JOLIET=y
+CONFIG_ZISOFS=y
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_XATTR=y
+CONFIG_SQUASHFS_LZO=y
+CONFIG_SQUASHFS_XZ=y
+# NTFS is read-only on purpose: the in-kernel driver cannot create, delete or resize
+# files, so CONFIG_NTFS_RW would advertise a write capability it does not have.
+# Real read-write NTFS is ntfs-3g over FUSE, which CONFIG_FUSE_FS=y already allows.
+CONFIG_NTFS_FS=y
+CONFIG_CIFS=y
+CONFIG_CIFS_XATTR=y
+CONFIG_CIFS_POSIX=y
 CONFIG_TMPFS=y
 CONFIG_TMPFS_POSIX_ACL=y
 CONFIG_NLS_CODEPAGE_437=y
